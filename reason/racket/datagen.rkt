@@ -42,6 +42,11 @@
       (zip-loc-tree loc)
       #f))
 
+(define (zip-loc-context-safe loc)
+  (if (zip-loc? loc)
+      (zip-loc-context loc)
+      #f))
+
 (define (zip-tre-s-safe tre)
   (if (zip-tre? tre)
       (zip-tre-s tre)
@@ -138,13 +143,16 @@
 (define (stream-take/zip n z)
   (if (zero? n)
       '()
-      (let ((z (mature z)))
+      (let* ((z (mature z))
+             (ctx (zip-loc-context-safe z)))
         (if (pair? (zip-tre-s-safe (zip-loc-tree-safe z)))
             (cons z
                   (stream-take/zip (and n (- n 1))
                                    (zip-loc
                                     (zip-tre (cdr (zip-tre-s-safe (zip-loc-tree-safe z))))
-                                    (zip-loc-context z))))
+                                    (zip-ctx (flip (zip-ctx-index-safe ctx))
+                                             (zip-ctx-siblings-safe ctx)
+                                             (zip-ctx-parent-safe ctx)))))
             '()))))
 
 
@@ -235,8 +243,10 @@
 
 
 (define (step/zip/path z p)
+  (print p)
+  (newline)
   ;; Given a path that looks like this, for example:
-  ;; '(1 0 1 0 1 1 0)
+  ;; 0 or 1
   ;; step through the zipper, taking the given path.
   ;; The regular `step/zip` alternates taking the 0 or the 1 path
   ;; in an `mplus`. But this one takes the path given by the user.
@@ -245,33 +255,32 @@
       (let ((s (zip-tre-s-safe (zip-loc-tree-safe z))))
         (match s
           ((mplus s1 s2)
-           (let* ((path-choice (car p))  ; The next choice in our path
-                  (remaining-path (cdr p)))  ; The rest of the path
-             (let* ((s1 (if (= 0 path-choice)
-                            (if (mature? s1) s1 (zip-tre-s-safe
-                                                 (zip-loc-tree-safe
-                                                  (step/zip/path (zip-loc
-                                                                  (zip-tre s1)
-                                                                  (zip-loc-context z))
-                                                                 remaining-path))))
-                            s1))
-                    (s2 (if (= 1 path-choice)
-                            (if (mature? s2) s2 (zip-tre-s-safe
-                                                 (zip-loc-tree-safe
-                                                  (step/zip/path (zip-loc
-                                                                  (zip-tre s2)
-                                                                  (zip-loc-context z))
-                                                                 remaining-path))))
-                            s2)))
-               (cond
-                 ((not s1) (zip-loc (zip-tre s2) (zip-ctx path-choice `(,s1) (zip-loc-context z))))
-                 ((not s2) (zip-loc (zip-tre s1) (zip-ctx path-choice `(,s2) (zip-loc-context z))))
-                 ((pair? s1) (zip-loc (zip-tre (cons (car s1) (mplus (cdr s1) s2)))
-                                      (zip-ctx path-choice `(,s2) (zip-loc-context z))))
-                 ((pair? s2) (zip-loc (zip-tre (cons (car s2) (mplus s1 (cdr s2))))
-                                      (zip-ctx path-choice `(,s1) (zip-loc-context z))))
-                 (else (zip-loc (zip-tre (mplus s1 s2))
-                                (zip-ctx path-choice `(,(if (= 0 path-choice) s2 s1)) (zip-loc-context z))))))))
+           ; The rest of the path
+           (let* ((s1 (if (= 0 p)
+                          (if (mature? s1) s1 (zip-tre-s-safe
+                                               (zip-loc-tree-safe
+                                                (step/zip/path (zip-loc
+                                                                (zip-tre s1)
+                                                                (zip-loc-context z))
+                                                               p))))
+                          s1))
+                  (s2 (if (= 1 p)
+                          (if (mature? s2) s2 (zip-tre-s-safe
+                                               (zip-loc-tree-safe
+                                                (step/zip/path (zip-loc
+                                                                (zip-tre s2)
+                                                                (zip-loc-context z))
+                                                               p))))
+                          s2)))
+             (cond
+               ((not s1) (zip-loc (zip-tre s2) (zip-ctx p `(,s1) (zip-loc-context z))))
+               ((not s2) (zip-loc (zip-tre s1) (zip-ctx p `(,s2) (zip-loc-context z))))
+               ((pair? s1) (zip-loc (zip-tre (cons (car s1) (mplus (cdr s1) s2)))
+                                    (zip-ctx p `(,s2) (zip-loc-context z))))
+               ((pair? s2) (zip-loc (zip-tre (cons (car s2) (mplus s1 (cdr s2))))
+                                    (zip-ctx p `(,s1) (zip-loc-context z))))
+               (else (zip-loc (zip-tre (mplus s1 s2))
+                              (zip-ctx (flip p) `(,(if (= 0 (flip p)) s2 s1)) (zip-loc-context z)))))))
           ((bind s g)
            (let ((s (if (mature? s)
                         s
@@ -290,3 +299,33 @@
           ((pause st g)
            (zip-loc (zip-tre (start st g)) (zip-loc-context z)))
           (_ z)))))
+
+(define (mature/path z p)
+  (if (mature? (zip-tre-s-safe (zip-loc-tree-safe z))) z (mature (step/zip/path z p))))
+
+(define (stream-take/zip/path n z path)
+  (if (zero? n)
+      '()
+      (let* ((z (mature/path z (car path)))
+             (ctx (zip-loc-context-safe z)))
+        (if (pair? (zip-tre-s-safe (zip-loc-tree-safe z)))
+            (cons z
+                  (stream-take/zip/path
+                   (and n (- n 1))
+                   (zip-loc
+                    (zip-tre (cdr (zip-tre-s-safe (zip-loc-tree-safe z))))
+                    (zip-ctx (flip (zip-ctx-index-safe ctx))
+                             (zip-ctx-siblings-safe ctx)
+                             (zip-ctx-parent-safe ctx)))
+                   (cdr path)))
+            '()))))
+
+(comment
+ (map
+  (lambda (z) (walk* initial-var (state-sub (car (zip-tre-s (zip-loc-tree z))))))
+  (stream-take/zip/path
+   5
+   (zip-loc (zip-tre (query (a b) (appendo a b '(1 2 3 4)))) (top-ctx))
+   '(1 0 1 1 1)))
+
+ )
