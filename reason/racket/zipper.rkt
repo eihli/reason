@@ -1,8 +1,21 @@
 #lang racket
 (require
   (only-in racket/match match)
-  first-order-miniKanren/microk-fo
-  first-order-miniKanren/tools)
+  "strings.rkt"
+  "utils.rkt"
+  "microk-fo.rkt"
+  "mk-fo.rkt"
+  "tools.rkt")
+
+(provide
+ init-loc
+ exp-chc
+ exp-chc-tre
+ down
+ (struct-out ctx)
+ (struct-out tre)
+ (struct-out loc)
+ top)
 
 (define-relation (conso head tail result) (== `(,head . ,tail) result))
 
@@ -10,118 +23,48 @@
                  (conde ((== '() ab) (== c abc))
                         ((fresh (a b bc) (conso a b ab) (conso a bc abc) (appendo b c bc)))))
 
-(define (zipper-biased-interleaving-multi initial-query max-steps n-results)
-  ;; Initialize exploration with the query
-  (define initial-loc (init-explore initial-query))
+(struct ctx (idx sbs chs prt) #:prefab)
+(struct tre (idx chs xhs) #:prefab)
+(struct loc (tre ctx) #:prefab)
+(define top 'TOP)
 
-  ;; Track found results and their locations
-  (define results '())  ;; List of (result . explore-loc) pairs
+(define (init-loc query)
+  (let ([chs (stream->choices query)])
+    (loc (tre -1 chs '()) top)))
 
-  ;; Keep track of location and the number of results found in that branch
-  ;; Format: (loc results-found depth)
-  (define location-queue '())
+(comment
+ (init-loc (query (a b) (appendo a b '(1 2 3 4))))
 
-  ;; Add a location to the queue
-  (define (enqueue-location loc results-found depth)
-    (set! location-queue
-          (append location-queue (list (list loc results-found depth)))))
+ )
 
-  ;; Add initial location
-  (enqueue-location initial-loc 0 0)
-
-  ;; Main search loop with step counter
-  (let loop ((steps 0))
+(define (exp-chc chc step)
+  (let* ([exp-chs (stream->choices (step chc))])
     (cond
-      ;; Stop conditions
-      [(>= steps max-steps)
-       results] ;; Reached max steps
-      [(null? location-queue)
-       results] ;; Search space exhausted
-      [(>= (length results) n-results)
-       (take results n-results)] ;; Found enough results
+      [(null? exp-chs) '()]
+      ;; If we only have 1 choice, and if that choice is not a result (state?)
+      ;; then automatically "choose" it. Continue until we have a "real" choice
+      ;; or a result.
+      [(and (= 1 (length exp-chs)) (not (state? (car exp-chs))))
+       (exp-chc (car exp-chs) step)]
+      [else exp-chs])))
 
-      [else
-       (let* (;; Extract next location to explore from queue
-              (current (car location-queue))
-              (rest-queue (cdr location-queue))
-              (loc (first current))
-              (results-found (second current))
-              (depth (third current))
+(define (exp-chc-tre chs step idx)
+  (tre idx (exp-chc (list-ref chs idx) step) '()))
 
-              ;; Get information about the current location
-              (tree (explore-loc-tree loc))
-              (choices (explore-node-choices tree))
-              (new-results (takef choices state?))
-              (remaining-choices (dropf choices state?)))
+;; Because we're building this tree as we explore, we can't simply
+;; "traverse" down to a child. We must "birth" the child as we travel.
+(define (down lok step idx)
+  (match lok
+    [(loc (tre i chs xhs) pnt)
+     (let*-values ([(xdx) (index-where xhs (lambda (xn) (= idx (tre-idx xn))))]
+                   [(xc hs) (if (not xdx)
+                                (values '() xhs)
+                                (split-at xhs xdx))]
+                   [(xtr) (if xdx
+                              (list-ref xhs xdx)
+                              (exp-chc-tre chs step idx))]
+                   [(xtx) (ctx idx (append xc hs) chs pnt)])
+       (loc xtr xtx))]))
 
-         ;; Update queue for next iteration
-         (set! location-queue rest-queue)
-
-         ;; Process any new results
-         (when (not (null? new-results))
-           (for ([result new-results])
-             (set! results
-                   (append results
-                           (list (cons result loc))))))
-
-         ;; If we've found enough results, return them
-         (if (>= (length results) n-results)
-             (take results n-results)
-
-             ;; Otherwise process the remaining choices
-             (if (null? remaining-choices)
-                 ;; No choices left, continue to next location in queue
-                 (loop (add1 steps))
-
-                 ;; Process the first choice immediately (depth-first bias)
-                 ;; and add the rest to the queue (breadth-first interleaving)
-                 (let ((first-idx 0)
-                       (rest-indices (cdr (range (length remaining-choices)))))
-
-                   ;; Queue the rest of the choices after the current frontier
-                   (for ([i rest-indices])
-                     (enqueue-location
-                      (explore-choice loc step i)
-                      results-found
-                      (add1 depth)))
-
-                   ;; Process the first choice immediately
-                   (let* ((next-loc (explore-choice loc step first-idx))
-                          (next-results-found (+ results-found (length new-results))))
-
-                     ;; Alternate between continuing in this branch and processing the queue
-                     ;; This is the key to biased interleaving - prioritize branches with results
-                     (if (> next-results-found 0)
-                         ;; Branch has produced results, process immediately
-                         (begin
-                           (set! location-queue
-                                 (cons (list next-loc next-results-found (add1 depth))
-                                       location-queue))
-                           (loop (add1 steps)))
-                         ;; No results yet, add to end of queue for interleaving
-                         (begin
-                           (enqueue-location next-loc next-results-found (add1 depth))
-                           (loop (add1 steps)))))))))])))
-
-
-(define results
-  (zipper-biased-interleaving-multi (query (a b) (appendo a b '(1 2 3 4))) 6 5))
-
-;; Access the first result and its explore-loc
-(define first-result-state (caar results))
-(define first-result-loc (cdar results))
-
-;; You can reconstruct the complete path if needed using the explore-loc structure
-(define (extract-path loc)
-  (let loop ((current-loc loc)
-             (path '()))
-    (match current-loc
-      [(explore-loc _ 'X-TOP) (reverse path)]
-      [(explore-loc _ (explore-context index _ _ parent))
-       (loop (explore-undo current-loc) (cons index path))])))
-
-(define first-result-path (extract-path first-result-loc))
-
-(walk* initial-var (state-sub (car (list-ref results 4))))
-first-result-path
-(extract-path (cdr (list-ref results 4)))
+(module+ main
+  (split-at '(1 2 3 4 5) 2))

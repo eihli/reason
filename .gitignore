@@ -8,3 +8,5 @@ dist/
 .env
 .venv
 reason.egg-info
+
+repomix-output.xml

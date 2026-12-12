@@ -3,6 +3,7 @@
  (struct-out var)
  initial-var
  var/fresh
+ reset-var/fresh!
  (struct-out state)
  empty-state
  state->stream
@@ -23,6 +24,14 @@
   (let ((index 0))
     (lambda (name) (set! index (+ 1 index))
       (var name index))))
+
+;; Reset function for var/fresh
+(define (reset-var/fresh!)
+  (set! var/fresh
+        (let ((index 0))
+          (lambda (name) (set! index (+ 1 index))
+            (var name index)))))
+
 
 ;; States
 (define empty-sub '())

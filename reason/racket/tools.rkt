@@ -49,12 +49,11 @@
  explore-node-choices
  explore-choice
  explore-tree-finished?
- explore-undo
-
- stream->choices)
+ explore-undo)
 
 (require "microk-fo.rkt")
 (require "mk-fo.rkt")
+(require "common.rkt")
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
 ;; Propagate shallow constraints and prune failures.
@@ -383,6 +382,14 @@
                    [(expanded-context) (explore-context choice (append xc hes) chs parent)])
        (explore-loc expanded-node expanded-context))]))
 
+(define (explore-choice-1 exp-loc step choice)
+  (match exp-loc
+    [(explore-loc (explore-node i chs xchs) parent)
+     (let*-values ([(x-ind) (index-where xchs (lambda (xn) (= choice (explore-node-index xn))))]
+                   [(expanded-node) (if x-ind (list-ref xchs x-ind) (expand-choice-node chs step choice))]
+                   [(expanded-context) (explore-context choice xchs chs parent)])
+       (explore-loc expanded-node expanded-context))]))
+
 (define (explore-undo exp-loc)
   (match exp-loc
     [(explore-loc tree (explore-context i siblings ch ctx))
@@ -438,13 +445,14 @@
 (define (explore-tree-input)
   (printf "\n[u]ndo, or choice number> \n")
   (read))
+
 (define (explore-tree-finished? exp-loc)
   (let* ([tree (explore-loc-tree exp-loc)]
          [choices (explore-node-choices tree)]
          [finished-index (index-where
-                           choices
-                           (lambda (x) (state? x)))]
-        [valid-index (exact-nonnegative-integer? finished-index)])
+                          choices
+                          (lambda (x) (state? x)))]
+         [valid-index (exact-nonnegative-integer? finished-index)])
     valid-index))
 
 (define (drive/policy step qvars policy-print policy-read policy-done? init-state)
@@ -479,3 +487,14 @@
                     'step '(query (qvars ...) body ...))
             (explore/stream step '(qvars ...) (query (qvars ...) body ...))))
     ((_ step stream) (explore/stream step #f stream))))
+
+(define-relation (conso head tail result) (== `(,head . ,tail) result))
+
+(define-relation (appendo ab c abc)
+                  (conde ((== '() ab) (== c abc))
+                         ((fresh (a b bc) (conso a b ab) (conso a bc abc) (appendo b c bc)))))
+
+;; (drive/stdio step (query (a b) (appendo a b '(1 2 3 4))))
+
+(module+ main
+  (stream->choices (query (a b) (appendo a b '(1 2 3 4)))))

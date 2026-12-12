@@ -56,9 +56,9 @@
   ;; Bring the macro & anything else needed into that namespace.
   (parameterize ([current-namespace ns])
     (namespace-require 'racket)
-    (namespace-require 'first-order-miniKanren/math)
-    (namespace-require 'first-order-miniKanren/microk-fo)
-    (namespace-require 'first-order-miniKanren/tools)
+    (namespace-require (file "math.rkt"))
+    (namespace-require (file "microk-fo.rkt"))
+    (namespace-require (file "tools.rkt"))
     ;; Now 'query' is available at compile-time (phase 1) within 'ns'.
     ;; Parse the user input from a string:
     (define user-expr (read (open-input-string str)))

@@ -147,7 +147,7 @@
       (eval-expo `(app ,lambda (s T a y l o r)) '() '(s r o l y a T))
       )
 
- (run 1 (lambda)
+ (run 2 (lambda)
       (eval-expo `(app ,lambda (s E r i c)) '() '(s e r i c))
       (eval-expo `(app ,lambda (s T a y l o r)) '() '(s t a y l o r))
       )
@@ -160,10 +160,11 @@
  ;; => '(((lambda (reverse (lower (var ()))))))
 
  (run 1 (lambda)
-      ;(== lambda `(lambda (substr (var ()) (1))))
+      ;; (== lambda `(lambda (substr (var ()) (1))))
       (eval-expo `(app ,lambda (s E r i c)) '() '(s E))
       (eval-expo `(app ,lambda (s T a y l o r)) '() '(s T))
       )
+
  )
 
 
@@ -237,7 +238,8 @@
 (define (make-string s)
   `(s . ,(map (lambda (x) (string->symbol x)) (map string (string->list s)))))
 
-(make-string "Eric Ihli")
+(module+ main
+  (make-string "Eric Ihli"))
 
 (comment
  (run 20 (q) (stringo q))

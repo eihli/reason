@@ -1,7 +1,7 @@
 #lang racket/base
 
-(require first-order-miniKanren/tools
-         first-order-miniKanren/math)
+(require "tools.rkt"
+         "math.rkt")
 
 ;; This is an interpreter for a simple Lisp. Variables in this language are
 ;; represented namelessly, using De Bruijn indices.
@@ -77,5 +77,6 @@
        (evalo ea env va)
        (eval-listo ed env vd)))))
 
-(run 5 (p)
-  (evalo p '(3) p))
+(module+ main
+  (run 5 (p)
+    (evalo p '(3) p)))

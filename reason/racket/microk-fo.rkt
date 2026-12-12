@@ -16,9 +16,12 @@
   (struct-out bind)
   (struct-out pause)
   start
+  start/pathing
   step
+  step/pathing
   start
   mature
+  mature/pathing
   mature?)
 
 (require "common.rkt")
@@ -37,11 +40,27 @@
 (struct not-numbero (t)                      #:prefab)
 (struct bind     (bind-s bind-g)          #:prefab)
 (struct mplus    (mplus-s1 mplus-s2)      #:prefab)
+;; This is one thing I'm considering. The only time we
+;; "choose a path" is during `mplus`. In the original
+;; miniKanren implementation, it alternates between
+;; stepping s1 and s2 by swapping their order in the struct.
+;; I want to be able to select which one to explore, and one
+;; way I'm thinking about doing that is by including a `path`
+;; attribute in the struct. We can recreate the original
+;; behavior by initializing the path to `0` and then instead
+;; of swapping s1 and s2 in the struct we can toggle between
+;; `0` and `1`.
+;; Then, once we've recreated the existing behavior with
+;; the toggle, we can update the code to retrieve the `0`/`1`
+;; from an external process.
+(struct mplus-pathed (path mplus-s1 mplus-s2)      #:prefab)
 (struct pause    (pause-state pause-goal) #:prefab)
 
 (define (mature? s) (or (not s) (pair? s)))
 (define (mature s)
   (if (mature? s) s (mature (step s))))
+(define (mature/pathing path-fn s)
+  (if (mature? s) s (mature/pathing path-fn (step/pathing path-fn s))))
 
 (define (start st g)
   (match g
@@ -79,3 +98,153 @@
              (else (bind s g)))))
     ((pause st g) (start st g))
     (_            s)))
+
+(define (start/pathed st g)
+  (match g
+    ((disj g1 g2)
+     (step/pathed (mplus-pathed 0 (pause st g1)
+                         (pause st g2))))
+    ((conj g1 g2)
+     (step/pathed (bind (pause st g1) g2)))
+    ((relate thunk _)
+     (pause st (thunk)))
+    ((== t1 t2) (state->stream (unify t1 t2 st)))
+    ((=/= t1 t2) (state->stream (disunify t1 t2 st)))
+    ((symbolo t) (state->stream (typify t symbol? st)))
+    ((stringo t) (state->stream (typify t string? st)))
+    ((numbero t) (state->stream (typify t number? st)))
+    ((not-symbolo t) (state->stream (distypify t symbol? st)))
+    ((not-stringo t) (state->stream (distypify t string? st)))
+    ((not-numbero t) (state->stream (distypify t number? st)))))
+
+(define (step/pathed s)
+  (match s
+    ((mplus-pathed path s1 s2)
+     (if (eq? path 0)
+         (let ((s1 (if (mature? s1) s1 (step/pathed s1))))
+           (cond ((not s1) s2)
+                 ((pair? s1)
+                  (cons (car s1)
+                        (mplus-pathed 1 (cdr s1) s2)))
+                 (else (mplus-pathed 1 s1 s2))))
+         (let ((s2 (if (mature? s2) s2 (step/pathed s2))))
+           (cond ((not s2) s1)
+                 ((pair? s2)
+                  (cons (car s2)
+                        (mplus-pathed 0 s1 (cdr s2))))
+                 (else (mplus-pathed 0 s1 s2))))))
+    ((bind s g)
+     (let ((s (if (mature? s) s (step/pathed s))))
+       (cond ((not s) #f)
+             ((pair? s)
+              (step/pathed (mplus-pathed 0 (pause (car s) g)
+                                  (bind (cdr s) g))))
+             (else (bind s g)))))
+    ((pause st g) (start/pathed st g))
+    (_            s)))
+
+
+(define (start/pathing path-fn st g)
+  (match g
+    ((disj g1 g2)
+     (step/pathing path-fn (mplus-pathed (path-fn 0) (pause st g1)
+                         (pause st g2))))
+    ((conj g1 g2)
+     (step/pathing path-fn (bind (pause st g1) g2)))
+    ((relate thunk _)
+     (pause st (thunk)))
+    ((== t1 t2) (state->stream (unify t1 t2 st)))
+    ((=/= t1 t2) (state->stream (disunify t1 t2 st)))
+    ((symbolo t) (state->stream (typify t symbol? st)))
+    ((stringo t) (state->stream (typify t string? st)))
+    ((numbero t) (state->stream (typify t number? st)))
+    ((not-symbolo t) (state->stream (distypify t symbol? st)))
+    ((not-stringo t) (state->stream (distypify t string? st)))
+    ((not-numbero t) (state->stream (distypify t number? st)))))
+
+(define (step/pathing path-fn s)
+  (match s
+    ((mplus-pathed path s1 s2)
+     (if (eq? path 0)
+         (let ((s1 (if (mature? s1) s1 (step/pathing path-fn s1))))
+           (cond ((not s1) s2)
+                 ((pair? s1)
+                  (cons (car s1)
+                        (mplus-pathed (path-fn 1) (cdr s1) s2)))
+                 (else (mplus-pathed (path-fn 1) s1 s2))))
+         (let ((s2 (if (mature? s2) s2 (step/pathing path-fn s2))))
+           (cond ((not s2) s1)
+                 ((pair? s2)
+                  (cons (car s2)
+                        (mplus-pathed (path-fn 0) s1 (cdr s2))))
+                 (else (mplus-pathed (path-fn 0) s1 s2))))))
+    ((bind s g)
+     (let ((s (if (mature? s) s (step/pathing path-fn s))))
+       (cond ((not s) #f)
+             ((pair? s)
+              (step/pathing path-fn (mplus-pathed (path-fn 0) (pause (car s) g)
+                                  (bind (cdr s) g))))
+             (else (bind s g)))))
+    ((pause st g) (start/pathing path-fn st g))
+    (_            s)))
+
+(define-syntax-rule (comment body ...)
+  (void))
+
+(comment
+ (let* ((a (var 'a 0))
+        (g1 (== a 1))
+        (g2 (== a 2))
+        (g3 (disj g1 g2))
+        (s (pause empty-state g3)))
+   (print s)
+   (print (step s))
+   (print (step (cdr (step s))))
+   )
+
+ (let* ((a (var 'a 0))
+        (g1 (== a 1))
+        (g2 (== a 2))
+        (g3 (disj g1 g2))
+        (s (pause empty-state g3)))
+   (print s)
+   (print (step/pathed s))
+   (print (step/pathed (cdr (step/pathed s))))
+   )
+
+ (let* ((a (var 'a 0))
+        (g1 (== a 1))
+        (g2 (== a 2))
+        (g3 (disj g1 g2))
+        (s (pause empty-state g3)))
+   (print s)
+   (print (step/pathing identity s))
+   (print (step/pathing identity (cdr (step/pathing identity s))))
+   )
+
+(conde
+   ((== a '()) (== b ab))
+   ((fresh (a1 a2 res)
+      (== a `(,a1 . ,a2))
+      (== ab `(,a1 . ,res))
+      (appendo a2 b res))))
+
+ (let* (
+        (a (var 'a 0))
+        (b (var 'b 1))
+        (c (var 'c 2))
+        (path-fn (lambda (path) (print path) path))
+        (g1 (== a b))
+        (g2 (== b 13))
+        (g3 (disj g1 g2))
+        (g4 (conj (== a c) (== c 42)))
+        (s (pause empty-state (disj g3 g4))))
+   (print s)
+   (print (step/pathing path-fn s))
+   (print (step/pathing path-fn (cdr (step/pathing path-fn s))))
+   (print (step/pathing path-fn (cdr (step/pathing path-fn (cdr (step/pathing path-fn s))))))
+   (print (step/pathing path-fn (cdr (step/pathing path-fn (cdr (step/pathing path-fn (cdr (step/pathing path-fn s))))))))
+   (print (step/pathing path-fn (step/pathing path-fn (cdr (step/pathing path-fn (cdr (step/pathing path-fn (cdr (step/pathing path-fn s)))))))))
+   )
+
+ )

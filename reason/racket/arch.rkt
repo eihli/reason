@@ -1,9 +1,9 @@
 #lang racket
 
 (require
- first-order-miniKanren/mk-syntax
- first-order-miniKanren/tools
- first-order-miniKanren/math)
+ "mk-syntax.rkt"
+ "tools.rkt"
+ "math.rkt")
 
 ;; This is an interpreter for a simple Lisp.  Variables in this language are
 ;; represented namelessly, using De Bruijn indices.
@@ -21,6 +21,14 @@
            (byteo vm)
            (byteo value)
            (pluso vn vm value)))
+   ((fresh (n m vn vm)
+           (== `(* ,n ,m) expr)
+           (eval-expo n env vn)
+           (eval-expo m env vm)
+           (byteo vn)
+           (byteo vm)
+           (byteo value)
+           (*o vn vm value)))
    ((fresh (index)
            (== `(var ,index) expr)        ;; expr is a variable
            (lookupo index env value)))
@@ -183,14 +191,15 @@
            (charo ba stra)
            (stringo bd strd)))))
 
-(run 1 (q) (byte-arrayo q))
-(run 128 (q) (byte-arrayo q))
+(module+ main
+  (run 1 (q) (byte-arrayo q))
+  ;; (run 128 (q) (byte-arrayo q))
 
-(run 1 (b s)
-     (fresh (r)
-            (== s `(C 5 . ,r))
-            (stringo b s)))
+  ;; (run 1 (b s)
+  ;;      (fresh (r)
+  ;;             (== s `(C 5 . ,r))
+  ;;             (stringo b s)))
 
-(run* (q) (eval-expo `(+ (1 1) (0 1)) '() q))
+  ;; (run* (q) (eval-expo `(+ (1 1) (0 1)) '() q))
 
-(run 20 (n m) (eval-expo `(+ ,n ,m) '() '(1 0 1)))
+  (run 20 (n m) (eval-expo `(* ,n ,m) '() '(1 0 0 1))))
