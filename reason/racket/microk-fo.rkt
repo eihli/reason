@@ -15,6 +15,7 @@
   (struct-out mplus)
   (struct-out bind)
   (struct-out pause)
+  (struct-out mplus-pathed)
   start
   start/pathing
   step
